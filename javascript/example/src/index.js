@@ -24,6 +24,7 @@ const controlsel = document.getElementById('controls');
 const controlsToggle = document.getElementById('toggle-controls');
 const animToggle = document.getElementById('do-animate');
 const hideFixedToggle = document.getElementById('hide-fixed');
+const framesToggle = document.getElementById('frames-toggle');
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 1 / DEG2RAD;
 let sliders = {};
@@ -69,12 +70,55 @@ hideFixedToggle.addEventListener('click', () => {
 
 });
 
+const addFrameHelpers = () => {
+
+    const r = viewer.robot;
+    if (!r) return;
+    Object.values(r.joints).forEach(joint => {
+        if (!joint.getObjectByName('__axesHelper')) {
+            const axes = new THREE.AxesHelper(0.15);
+            axes.name = '__axesHelper';
+            axes.raycast = () => {};
+            axes.traverse(c => { c.raycast = () => {}; });
+            joint.add(axes);
+        }
+    });
+
+};
+
+const removeFrameHelpers = () => {
+
+    const r = viewer.robot;
+    if (!r) return;
+    Object.values(r.joints).forEach(joint => {
+        const axes = joint.getObjectByName('__axesHelper');
+        if (axes) {
+            axes.dispose();
+            joint.remove(axes);
+        }
+    });
+
+};
+
+framesToggle.addEventListener('click', () => {
+
+    framesToggle.classList.toggle('checked');
+    if (framesToggle.classList.contains('checked')) {
+        addFrameHelpers();
+    } else {
+        removeFrameHelpers();
+    }
+
+});
+
 upSelect.addEventListener('change', () => viewer.up = upSelect.value);
 
 controlsToggle.addEventListener('click', () => controlsel.classList.toggle('hidden'));
 
 // watch for urdf changes
 viewer.addEventListener('urdf-change', () => {
+
+    removeFrameHelpers();
 
     Object
         .values(sliders)
@@ -233,6 +277,10 @@ viewer.addEventListener('urdf-processed', () => {
             sliders[joint.name] = li;
 
         });
+
+    if (framesToggle.classList.contains('checked')) {
+        addFrameHelpers();
+    }
 
 });
 
