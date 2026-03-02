@@ -5,6 +5,9 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { ColladaLoader } from 'three/examples/jsm/loaders/ColladaLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import URDFManipulator from '../../src/urdf-manipulator-element.js';
 
 customElements.define('urdf-viewer', URDFManipulator);
@@ -24,9 +27,20 @@ const controlsel = document.getElementById('controls');
 const controlsToggle = document.getElementById('toggle-controls');
 const animToggle = document.getElementById('do-animate');
 const hideFixedToggle = document.getElementById('hide-fixed');
+const framesToggle = document.getElementById('frames-toggle');
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 1 / DEG2RAD;
 let sliders = {};
+
+// Axis visualization constants & state
+const AXIS_LAYER = 1;
+const AXIS_WIDTH_NORMAL = 0.003;
+const AXIS_WIDTH_HOVERED = 0.008;
+const AXIS_LENGTH = 0.15;
+let axisObjects = {};
+let currentAxisHoveredJoint = null;
+const axisRaycaster = new THREE.Raycaster();
+axisRaycaster.layers.set(AXIS_LAYER);
 
 // Global Functions
 const setColor = color => {
@@ -69,12 +83,229 @@ hideFixedToggle.addEventListener('click', () => {
 
 });
 
+const createAxisLine = (axis, color, jointName) => {
+
+    const positions = axis === 'x'
+        ? [0, 0, 0, AXIS_LENGTH, 0, 0]
+        : axis === 'y'
+            ? [0, 0, 0, 0, AXIS_LENGTH, 0]
+            : [0, 0, 0, 0, 0, AXIS_LENGTH];
+
+    const geometry = new LineGeometry();
+    geometry.setPositions(positions);
+
+    const material = new LineMaterial({
+        color: color,
+        linewidth: AXIS_WIDTH_NORMAL,
+        worldUnits: true,
+    });
+
+    const line = new Line2(geometry, material);
+    line.layers.set(AXIS_LAYER);
+    line.userData.jointName = jointName;
+    line.computeLineDistances();
+    return line;
+
+};
+
+const addFrameHelpers = () => {
+
+    const r = viewer.robot;
+    if (!r) return;
+
+    viewer.camera.layers.enable(AXIS_LAYER);
+
+    Object.values(r.joints).forEach(joint => {
+
+        if (axisObjects[joint.name]) return;
+
+        const group = new THREE.Group();
+        group.name = '__axesHelper';
+
+        const xLine = createAxisLine('x', 0xff0000, joint.name);
+        const yLine = createAxisLine('y', 0x00ff00, joint.name);
+        const zLine = createAxisLine('z', 0x0000ff, joint.name);
+
+        group.add(xLine, yLine, zLine);
+        joint.add(group);
+
+        axisObjects[joint.name] = { group, lines: [xLine, yLine, zLine] };
+
+    });
+
+};
+
+const removeFrameHelpers = () => {
+
+    Object.values(axisObjects).forEach(({ group, lines }) => {
+
+        lines.forEach(line => {
+
+            line.geometry.dispose();
+            line.material.dispose();
+
+        });
+
+        if (group.parent) group.parent.remove(group);
+
+    });
+    axisObjects = {};
+    viewer.camera.layers.disable(AXIS_LAYER);
+
+};
+
+const highlightJointAxes = (joint, highlight) => {
+
+    const traverse = c => {
+
+        if (c.type === 'Mesh') {
+
+            if (highlight) {
+
+                if (!c.__axisOrigMaterial) {
+
+                    c.__axisOrigMaterial = c.material;
+                    c.material = viewer.highlightMaterial;
+
+                }
+
+            } else {
+
+                if (c.__axisOrigMaterial) {
+
+                    c.material = c.__axisOrigMaterial;
+                    delete c.__axisOrigMaterial;
+
+                }
+
+            }
+
+        }
+
+        // Stop at child joints (but still process current joint's direct children)
+        if (c === joint || !(c.isURDFJoint)) {
+
+            for (let i = 0; i < c.children.length; i++) {
+
+                const child = c.children[i];
+                if (!child.isURDFCollider) traverse(child);
+
+            }
+
+        }
+
+    };
+
+    traverse(joint);
+
+};
+
+const setAxisLineWidth = (jointName, width) => {
+
+    const entry = axisObjects[jointName];
+    if (!entry) return;
+    entry.lines.forEach(line => {
+
+        line.material.linewidth = width;
+
+    });
+
+};
+
+const clearAxisHover = () => {
+
+    if (currentAxisHoveredJoint) {
+
+        const r = viewer.robot;
+        if (r) {
+
+            const joint = r.joints[currentAxisHoveredJoint];
+            if (joint) highlightJointAxes(joint, false);
+
+        }
+
+        setAxisLineWidth(currentAxisHoveredJoint, AXIS_WIDTH_NORMAL);
+
+        const li = document.querySelector(`li[joint-name="${ currentAxisHoveredJoint }"]`);
+        if (li) li.removeAttribute('robot-hovered');
+
+        currentAxisHoveredJoint = null;
+        viewer.redraw();
+
+    }
+
+};
+
+const onAxisMouseMove = e => {
+
+    if (Object.keys(axisObjects).length === 0) return;
+
+    const el = viewer.renderer.domElement;
+    const rect = el.getBoundingClientRect();
+    const mouse = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+
+    axisRaycaster.setFromCamera(mouse, viewer.camera);
+    const intersections = axisRaycaster.intersectObjects(
+        Object.values(axisObjects).flatMap(o => o.lines),
+        false,
+    );
+
+    if (intersections.length > 0) {
+
+        const jointName = intersections[0].object.userData.jointName;
+
+        if (jointName !== currentAxisHoveredJoint) {
+
+            clearAxisHover();
+
+            currentAxisHoveredJoint = jointName;
+            setAxisLineWidth(jointName, AXIS_WIDTH_HOVERED);
+
+            const r = viewer.robot;
+            if (r && r.joints[jointName]) {
+
+                highlightJointAxes(r.joints[jointName], true);
+
+            }
+
+            const li = document.querySelector(`li[joint-name="${ jointName }"]`);
+            if (li) li.setAttribute('robot-hovered', true);
+
+            viewer.redraw();
+
+        }
+
+    } else {
+
+        clearAxisHover();
+
+    }
+
+};
+
+framesToggle.addEventListener('click', () => {
+
+    framesToggle.classList.toggle('checked');
+    if (framesToggle.classList.contains('checked')) {
+        addFrameHelpers();
+    } else {
+        removeFrameHelpers();
+    }
+
+});
+
 upSelect.addEventListener('change', () => viewer.up = upSelect.value);
 
 controlsToggle.addEventListener('click', () => controlsel.classList.toggle('hidden'));
 
 // watch for urdf changes
 viewer.addEventListener('urdf-change', () => {
+
+    clearAxisHover();
+    removeFrameHelpers();
 
     Object
         .values(sliders)
@@ -228,11 +459,29 @@ viewer.addEventListener('urdf-processed', () => {
                 li.update();
             });
 
+            li.addEventListener('mouseenter', () => {
+
+                setAxisLineWidth(joint.name, AXIS_WIDTH_HOVERED);
+                viewer.redraw();
+
+            });
+
+            li.addEventListener('mouseleave', () => {
+
+                setAxisLineWidth(joint.name, AXIS_WIDTH_NORMAL);
+                viewer.redraw();
+
+            });
+
             li.update();
 
             sliders[joint.name] = li;
 
         });
+
+    if (framesToggle.classList.contains('checked')) {
+        addFrameHelpers();
+    }
 
 });
 
@@ -296,6 +545,8 @@ document.addEventListener('WebComponentsReady', () => {
         animToggle.classList.remove('checked');
         updateList();
     });
+
+    viewer.renderer.domElement.addEventListener('mousemove', onAxisMouseMove);
 
 });
 

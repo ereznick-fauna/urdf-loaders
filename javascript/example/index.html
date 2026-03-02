@@ -15,9 +15,10 @@
 
         <div id="menu">
             <ul id="urdf-options">
-                <li urdf="../../../urdf/T12/urdf/T12_flipped.URDF" color="#E91E63">ATHLETE</li>
+                <!-- <li urdf="../../../urdf/T12/urdf/T12_flipped.URDF" color="#E91E63">ATHLETE</li>
                 <li urdf="../../../urdf/TriATHLETE/urdf/TriATHLETE_flipped.URDF" color="#009688">TriATHLETE</li>
-                <li urdf="../../../urdf/TriATHLETE_Climbing/urdf/TriATHLETE_flipped.URDF" color="#FFB300">TriATHLETE Climbing</li>
+                <li urdf="../../../urdf/TriATHLETE_Climbing/urdf/TriATHLETE_flipped.URDF" color="#FFB300">TriATHLETE Climbing</li> -->
+                <li urdf="models/robot.URDF" color="#FFB300">robot35-6</li>
             </ul>
 
             <div id="controls" class="hidden">
@@ -28,6 +29,7 @@
                 <div id="radians-toggle" class="toggle">Use Radians</div>
                 <div id="autocenter-toggle" class="toggle checked">Autocenter</div>
                 <div id="collision-toggle" class="toggle">Show Collision</div>
+                <div id="frames-toggle" class="toggle">Show Frames</div>
                 <div id="do-animate" class="toggle checked">Animate Joints</div>
                 <label>
                     Up Axis
@@ -36,14 +38,14 @@
                         <option value="-X">-X</option>
                         <option value="+Y">+Y</option>
                         <option value="-Y">-Y</option>
-                        <option value="+Z">+Z</option>
-                        <option value="-Z" selected>-Z</option>
+                        <option value="+Z" selcted>+Z</option>
+                        <option value="-Z">-Z</option>
                     </select>
                 </label>
                 <ul></ul>
             </div>
         </div>
-        <urdf-viewer up="-Z" display-shadow tabindex="0"></urdf-viewer>
+        <urdf-viewer up="+Z" display-shadow tabindex="0"></urdf-viewer>
 
         <script src="./src/index.js"></script>
     </body>
